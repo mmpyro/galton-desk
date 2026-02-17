@@ -30,6 +30,3 @@ class Sphere(object):
 
   def __repr__(self):
     return f"Sphere({self.__radius}, {self.__position}, {self.__absorption})"
-
-  def is_colliding(self, point: Point) -> bool:
-    return (self.position - point.position).length - self.radius - point.radius < 0

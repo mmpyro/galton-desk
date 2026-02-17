@@ -24,7 +24,7 @@ class GaltonBoard:
         self,
         num_rows: int = 7,
         peg_radius: float = 2,
-        horizontal_spacing: float = 8,
+        horizontal_spacing: float = 12,
         vertical_spacing: float = 10,
         top_y: float = 80,
         absorption: float = 0.4,
@@ -78,8 +78,7 @@ class GaltonBoard:
             point.position = point.position + dr
 
             for sphere in self.spheres:
-                if sphere.is_colliding(point):
-                    colision(point, sphere)
+                colision(point, sphere)
 
             t += dt
             result.positions_x.append(point.position.x)
