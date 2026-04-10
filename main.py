@@ -4,6 +4,7 @@ import queue
 import sys
 from random import random
 import matplotlib.pyplot as plt
+import numpy as np
 from src.physics.vector import Vector
 from src.simulation.point import Point
 from src.simulation.galton_board import GaltonBoard
@@ -69,11 +70,30 @@ if __name__ == "__main__":
 
         while not q.empty():
             for x in q.get():
-                chunk = int(x // 5 + 10)
-                if 0 <= chunk < len(chunks):
-                    chunks[chunk] += 1
+                if -50 <= x <= 50:
+                    chunk = int(x // 5 + 10)
+                    if 0 <= chunk < len(chunks):
+                        chunks[chunk] += 1
 
         print(chunks)
         # plot the result
         plt.bar(range(21), chunks)
+
+        # Approximate with a normal distribution
+        total_balls = sum(chunks)
+        if total_balls > 0:
+            x_range = np.arange(21)
+            # Calculate mean and std dev of the distribution
+            mu = np.sum(x_range * chunks) / total_balls
+            sigma = np.sqrt(np.sum(chunks * (x_range - mu)**2) / total_balls)
+
+            if sigma > 0:
+                # Create a smooth x-axis for the curve
+                x_plot = np.linspace(0, 20, 100)
+                # Normal distribution formula
+                y_plot = (1 / (sigma * np.sqrt(2 * np.pi))) * np.exp(-0.5 * ((x_plot - mu) / sigma)**2)
+                # Scale by total balls and bin width (which is 1 in terms of x_range)
+                plt.plot(x_plot, y_plot * total_balls, color='red', linewidth=2, label='Normal Approximation')
+                plt.legend()
+
         plt.show()
