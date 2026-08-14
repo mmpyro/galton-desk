@@ -1,6 +1,6 @@
 import pytest
 import math
-from physics.vector import Vector
+from src.physics.vector import Vector
 
 
 @pytest.mark.parametrize("x,y", [(0,0), (1,2)])

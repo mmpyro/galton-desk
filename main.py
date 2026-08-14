@@ -1,99 +1,90 @@
 import argparse
-import threading
-import queue
 import sys
-from random import random
+import time
 import matplotlib.pyplot as plt
 import numpy as np
-from src.physics.vector import Vector
-from src.simulation.point import Point
-from src.simulation.galton_board import GaltonBoard
-from src.animation.galton_animation import animate_galton
+from src.simulation.galton_board import GaltonBoardSimulation
+from src.animation.galton_animation import run_live_galton_simulation
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Physically Authentic Galton Board Simulation & Live Statistical Overlay"
+    )
+    parser.add_argument("--num_rows", type=int, default=8, help="Number of rows of pegs (default: 8)")
+    parser.add_argument("--num_balls", type=int, default=150, help="Total number of marbles to drop (default: 150)")
+    parser.add_argument("--peg_radius", type=float, default=1.2, help="Radius of each peg (default: 1.2)")
+    parser.add_argument("--marble_radius", type=float, default=0.8, help="Radius of falling marbles (default: 0.8)")
+    parser.add_argument("--restitution", type=float, default=0.70, help="Coefficient of restitution e in [0.65, 0.75] (default: 0.70)")
+    parser.add_argument("--friction", type=float, default=0.20, help="Tangential friction coefficient mu (default: 0.20)")
+    parser.add_argument("--peg_imperfection", type=float, default=0.005, help="Peg position micro-imperfection offset fraction (default: 0.005)")
+    parser.add_argument("--substeps", type=int, default=12, help="Physics substeps per animation frame (default: 12)")
+    parser.add_argument("--dt", type=float, default=0.01, help="Physics substep dt (default: 0.01)")
+    parser.add_argument("--no-animation", action="store_true", help="Run in headless fast-forward mode without live window")
+
+    args = parser.parse_args()
+
+    print(f"==========================================================")
+    print(f" Galton Board (Bean Machine) Live Physical Experiment")
+    print(f"==========================================================")
+    print(f"  Rows of Pegs        : {args.num_rows}")
+    print(f"  Total Marbles       : {args.num_balls}")
+    print(f"  Restitution (e)     : {args.restitution:.2f}")
+    print(f"  Friction (µ)        : {args.friction:.2f}")
+    print(f"  Peg Imperfection    : ±{args.peg_imperfection * 100:.1f}%")
+    print(f"==========================================================")
+
+    sim = GaltonBoardSimulation(
+        num_rows=args.num_rows,
+        num_balls=args.num_balls,
+        peg_radius=args.peg_radius,
+        marble_radius=args.marble_radius,
+        restitution=args.restitution,
+        friction=args.friction,
+        peg_imperfection=args.peg_imperfection,
+    )
+
+    if not args.no_animation:
+        run_live_galton_simulation(sim, substeps_per_frame=args.substeps, dt=args.dt)
+    else:
+        print("\nRunning headless physics simulation to completion...")
+        start_t = time.perf_counter()
+        substeps = 0
+        max_substeps = args.num_balls * 300
+        inactive_counter = 0
+        last_settled = 0
+
+        while substeps < max_substeps:
+            sim.step_physics(args.dt)
+            substeps += 1
+
+            current_settled = sum(1 for m in sim.marbles if m.settled)
+            if sim.spawned_count >= sim.num_balls:
+                if current_settled == sim.spawned_count:
+                    break
+                if current_settled > 0:
+                    if current_settled == last_settled:
+                        inactive_counter += 1
+                        if inactive_counter > 500:
+                            break
+                    else:
+                        inactive_counter = 0
+                        last_settled = current_settled
+
+        elapsed = time.perf_counter() - start_t
+        st = sim.get_statistics()
+
+        print(f"\nCompleted in {elapsed:.3f} seconds ({substeps} physics substeps).")
+        print("\n--- FINAL EXPERIMENT STATISTICS ---")
+        print(f"Settled Marbles (N) : {st['total_N']} / {args.num_balls}")
+        print(f"Empirical Mean (μ)  : {st['mean']:.4f}")
+        print(f"Variance (σ²)       : {st['variance']:.4f}")
+        print(f"Std Deviation (σ)   : {st['std_dev']:.4f}")
+        print(f"Skewness            : {st['skewness']:.4f}")
+        print(f"Chi-Square (χ²)     : {st['chi2_stat']:.4f}")
+        print(f"Goodness-of-Fit p   : {st['p_value']:.4e}")
+        print(f"Bin Counts          : {sim.bin_counts}")
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Galton Board Simulation")
-    parser.add_argument("--num_rows", type=int, default=7, help="Number of rows of pegs")
-    parser.add_argument("--peg_radius", type=float, default=2, help="Radius of each peg")
-    parser.add_argument("--absorption", type=float, default=0.3, help="Energy absorption factor on collision")
-    parser.add_argument("--dt", type=float, default=0.05, help="Simulation time step")
-    parser.add_argument("--mass", type=float, default=0.001, help="Mass of the falling object")
-    parser.add_argument("--radius", type=float, default=0.5, help="Radius of the falling object")
-    parser.add_argument("--num_balls", type=int, default=100, help="Number of falling objects")
-    parser.add_argument("--animation", action="store_true", help="Animate the simulation")
-    args = parser.parse_args()
-
-    dt = args.dt
-    g = -9.81
-    sx = 90
-
-    def acceleration(state: Vector) -> Vector:
-        return Vector(0, g, 0)
-
-    if args.animation:
-        dx = random() * 0.5 - 0.25
-        point = Point(args.mass, args.radius, Vector(dx, sx, 0), Vector(0, 0, 0), Vector(0, g, 0))
-        board = GaltonBoard(
-            num_rows=args.num_rows,
-            peg_radius=args.peg_radius,
-            absorption=args.absorption
-        )
-        result = board.simulate(point, dt, acceleration)
-        animate_galton(result, point.radius)
-    else:
-        print(f"GIL enabled: {sys._is_gil_enabled()}")
-        q = queue.Queue()
-        threads = []
-        chunks = [0] * 21
-        def simulation():
-            i =0
-            results = []
-            while i < args.num_balls:
-                dx = random() * 0.5 - 0.25
-                point = Point(args.mass, args.radius, Vector(dx, sx, 0), Vector(0, 0, 0), Vector(0, g, 0))
-                board = GaltonBoard(
-                    num_rows=args.num_rows,
-                    peg_radius=args.peg_radius,
-                    absorption=args.absorption
-                )
-                results.append(board.simulate(point, dt, acceleration).positions_x[-1])
-                i += 1
-            q.put(results)
-
-        for _ in range(4):
-            t = threading.Thread(target=simulation)
-            t.start()
-            threads.append(t)
-
-        for t in threads:
-            t.join()
-
-        while not q.empty():
-            for x in q.get():
-                if -50 <= x <= 50:
-                    chunk = int(x // 5 + 10)
-                    if 0 <= chunk < len(chunks):
-                        chunks[chunk] += 1
-
-        print(chunks)
-        # plot the result
-        plt.bar(range(21), chunks)
-
-        # Approximate with a normal distribution
-        total_balls = sum(chunks)
-        if total_balls > 0:
-            x_range = np.arange(21)
-            # Calculate mean and std dev of the distribution
-            mu = np.sum(x_range * chunks) / total_balls
-            sigma = np.sqrt(np.sum(chunks * (x_range - mu)**2) / total_balls)
-
-            if sigma > 0:
-                # Create a smooth x-axis for the curve
-                x_plot = np.linspace(0, 20, 100)
-                # Normal distribution formula
-                y_plot = (1 / (sigma * np.sqrt(2 * np.pi))) * np.exp(-0.5 * ((x_plot - mu) / sigma)**2)
-                # Scale by total balls and bin width (which is 1 in terms of x_range)
-                plt.plot(x_plot, y_plot * total_balls, color='red', linewidth=2, label='Normal Approximation')
-                plt.legend()
-
-        plt.show()
+    main()
